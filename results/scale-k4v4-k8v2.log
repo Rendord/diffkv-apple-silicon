@@ -1,0 +1,40 @@
+### 7B per-layer error
+mlx-community/Qwen2.5-7B-Instruct-bf16
+256 tokens, last query position, 28 layers
+
+config        mean err     min     max
+K8V8            0.0207  0.0069  0.1231
+K8V4            0.0947  0.0618  0.1757
+K8V2            0.4569  0.3230  0.6284
+K4V4            0.3566  0.1236  2.4147
+K4V2            0.6531  0.3651  3.4959
+
+### ppl mlx-community/Qwen2.5-1.5B-Instruct-bf16 (1024 tok, prefill 512)
+perplexity     : 5.3390  (mean NLL 1.6750 over 512 tokens)
+K4V4:
+perplexity : 13899.7313  over 512 tokens
+ratio      : 28.9% of FP16  (3.46x compression)
+K8V2:
+perplexity : 10.3661  over 512 tokens
+ratio      : 35.1% of FP16  (2.85x compression)
+
+### ppl mlx-community/Qwen2.5-7B-Instruct-bf16 (1024 tok, prefill 512)
+perplexity     : 4.4580  (mean NLL 1.4947 over 512 tokens)
+K4V4:
+perplexity : 6508.5080  over 512 tokens
+ratio      : 28.8% of FP16  (3.47x compression)
+K8V2:
+perplexity : 4.7754  over 512 tokens
+ratio      : 35.1% of FP16  (2.85x compression)
+
+### 7B GSM8K K4V4 x10
+accuracy : 0.0%
+KV ratio : 30.2% of FP16
+
+### 7B GSM8K K8V2 x10
+accuracy : 60.0%
+KV ratio : 35.7% of FP16
+
+### 7B GSM8K FP16 x10
+accuracy : 50.0%
+DONE

@@ -1,0 +1,89 @@
+
+### attention stats
+mlx-community/Qwen2.5-7B-Instruct-bf16
+1024 tokens of Wikitext
+
+ layer  score decades     |k|max     |v|max
+     0            6.3      172.0        2.9
+     3            6.4       73.5        2.8
+     6            8.3       18.2        5.0
+     9            6.4       17.4        4.8
+    12            7.1       21.1        5.7
+    15            8.6       28.8        6.0
+    18            7.2       17.4        9.9
+    21            7.2       19.2       10.3
+    24            6.9       17.2       14.4
+    27            7.2      418.0       74.5
+
+score spread : median 7.2 decades, max 8.7, min 5.2
+value norms  : 2.9 decades
+paper (Llama3-8B): scores ~7 decades, value norms <=2
+
+max |k| = 418.0, max |v| = 74.5 (FP16 metadata limit 65504)
+
+=> 7.2 decades is above the ~4-decade crossover: the K>V asymmetry applies.
+[wall 9s]
+
+### perplexity FP16
+mlx-community/Qwen2.5-7B-Instruct-bf16
+1024 tokens, prefill 512, FP16-KV baseline
+
+     256 tokens  ppl    3.489   21.4 tok/s
+     512 tokens  ppl    4.458   21.4 tok/s
+
+perplexity     : 4.4580  (mean NLL 1.4947 over 512 tokens)
+KV cache       : 56.00 MiB at 1024 tokens
+               : 57344 bytes/token across all layers
+peak GPU memory: 14.59 GiB
+[wall 29s]
+
+### perplexity K8V4 no-low
+mlx-community/Qwen2.5-7B-Instruct-bf16
+K8V4 groups=1,2,2,4  alpha_high=1.0 alpha_low=0.02 window=64 low_tier=off
+
+prefill 512 tokens ...
+compressed
+
+    128 tokens  ppl    7.406   3.6 tok/s
+    256 tokens  ppl    3.517   3.6 tok/s
+    384 tokens  ppl    4.017   3.6 tok/s
+    512 tokens  ppl    4.491   3.6 tok/s
+
+perplexity : 4.4910  over 512 tokens
+tiers      : high 99.3%  low 0.0%  pruned 0.7%
+KV cache   : 23.61 MiB vs 56.00 MiB FP16
+ratio      : 42.2% of FP16  (2.37x compression)
+peak GPU   : 17.16 GiB
+[wall 149s]
+
+### gsm8k FP16 x5
+mlx-community/Qwen2.5-7B-Instruct-bf16
+GSM8K, 5 problems, max 256 new tokens
+config: FP16 baseline
+
+    1/5  acc 100.0%   5.2 problems/min
+    2/5  acc 100.0%   7.2 problems/min
+    3/5  acc  66.7%   6.2 problems/min
+    4/5  acc  75.0%   6.3 problems/min
+    5/5  acc  80.0%   6.1 problems/min
+
+accuracy : 80.0%
+KV ratio : 100.0% of FP16
+[wall 53s]
+
+### gsm8k K8V4 x5
+mlx-community/Qwen2.5-7B-Instruct-bf16
+GSM8K, 5 problems, max 256 new tokens
+config: K8V4 groups=1,2,2,4 a_h=1.0 a_l=0.02
+
+    1/5  acc 100.0%   1.0 problems/min
+    2/5  acc 100.0%   1.3 problems/min
+    3/5  acc  66.7%   1.1 problems/min
+    4/5  acc  75.0%   1.1 problems/min
+    5/5  acc  80.0%   1.1 problems/min
+
+accuracy : 80.0%
+KV ratio : 42.9% of FP16
+[wall 288s]
+
+DONE

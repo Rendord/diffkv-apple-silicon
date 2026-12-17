@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.DS_Store
+
+# build outputs
+native/memmgr/build/
+src/diffkv_memmgr*.so
+
+# third-party material: the authors' repo and a local copy of the paper
+reference/DiffKV/
+docs/reference/
+
+# Claude Code transcripts: review before publishing (machine details, internal tooling).
+# Remove this line to commit the redacted Markdown in sessions/*.md; keep sessions/raw/ private.
+sessions/raw/

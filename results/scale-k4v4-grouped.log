@@ -1,0 +1,18 @@
+### 7B per-layer error, 1 group vs paper grouping
+mlx-community/Qwen2.5-7B-Instruct-bf16
+256 tokens, last query position, 28 layers
+
+config        mean err     min     max
+K4V4            0.3566  0.1236  2.4147
+K4V4:2,2        0.2455  0.0980  1.1415
+K8V2            0.4569  0.3230  0.6284
+K8V2:1,4        0.3003  0.2246  0.4083
+
+### 7B ppl K4V4 groups 2,2 (1024 tok, prefill 512)
+perplexity : 1561.7748  over 512 tokens
+ratio      : 31.1% of FP16  (3.22x compression)
+
+### 7B GSM8K K4V4 groups 2,2 x10
+accuracy : 0.0%
+KV ratio : 31.6% of FP16
+DONE

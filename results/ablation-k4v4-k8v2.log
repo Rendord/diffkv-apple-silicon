@@ -1,0 +1,7 @@
+config: K4V4 groups=1,1,1,1 a_h=1.0 a_l=0.02
+accuracy : 0.0%
+KV ratio : 29.8% of FP16
+config: K8V2 groups=1,1,1,1 a_h=1.0 a_l=0.02
+accuracy : 0.0%
+KV ratio : 36.1% of FP16
+DONE

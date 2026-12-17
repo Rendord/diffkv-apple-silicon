@@ -1,0 +1,74 @@
+
+### offset 100000  Qwen2.5-1.5B-Instruct-bf16
+baseline:
+perplexity     : 9.9020  (mean NLL 2.2927 over 512 tokens)
+full policy a_h=1, unprotected:
+perplexity : 2938.2687  over 512 tokens
+ratio      : 36.5% of FP16  (2.74x compression)
+full policy a_h=3, protect 0:
+perplexity : 10.2880  over 512 tokens
+ratio      : 32.6% of FP16  (3.07x compression)
+
+### offset 100000  Qwen2.5-7B-Instruct-bf16
+baseline:
+perplexity     : 7.8814  (mean NLL 2.0645 over 512 tokens)
+full policy a_h=1, unprotected:
+perplexity : 5097.4489  over 512 tokens
+ratio      : 36.2% of FP16  (2.76x compression)
+full policy a_h=3, protect 0,27:
+perplexity : 8.0410  over 512 tokens
+ratio      : 33.0% of FP16  (3.03x compression)
+
+### offset 100000  Qwen2.5-14B-Instruct-bf16
+baseline:
+perplexity     : 7.1386  (mean NLL 1.9655 over 512 tokens)
+full policy a_h=1, unprotected:
+perplexity : 7.1175  over 512 tokens
+ratio      : 34.6% of FP16  (2.89x compression)
+full policy a_h=3, unprotected:
+perplexity : 7.1521  over 512 tokens
+ratio      : 30.2% of FP16  (3.31x compression)
+
+### offset 200000  Qwen2.5-1.5B-Instruct-bf16
+baseline:
+perplexity     : 11.5735  (mean NLL 2.4487 over 512 tokens)
+full policy a_h=1, unprotected:
+perplexity : 2573.8262  over 512 tokens
+ratio      : 36.3% of FP16  (2.75x compression)
+full policy a_h=3, protect 0:
+perplexity : 11.7646  over 512 tokens
+ratio      : 32.8% of FP16  (3.05x compression)
+
+### offset 200000  Qwen2.5-7B-Instruct-bf16
+baseline:
+perplexity     : 8.5891  (mean NLL 2.1505 over 512 tokens)
+full policy a_h=1, unprotected:
+perplexity : 7300.7369  over 512 tokens
+ratio      : 36.0% of FP16  (2.77x compression)
+full policy a_h=3, protect 0,27:
+perplexity : 8.7619  over 512 tokens
+ratio      : 33.1% of FP16  (3.02x compression)
+
+### offset 200000  Qwen2.5-14B-Instruct-bf16
+baseline:
+perplexity     : 7.8172  (mean NLL 2.0563 over 512 tokens)
+full policy a_h=1, unprotected:
+perplexity : 7.8375  over 512 tokens
+ratio      : 34.5% of FP16  (2.90x compression)
+full policy a_h=3, unprotected:
+perplexity : 7.8433  over 512 tokens
+ratio      : 30.4% of FP16  (3.29x compression)
+
+HELDOUT DONE
+
+### 7B GSM8K x100: unquantized
+accuracy : 65.0%
+
+### 7B GSM8K x100: full policy a_h=3, protect 0,27
+accuracy : 58.0%
+KV ratio : 34.7% of FP16
+
+### McNemar
+problems 100  A 65  B 58
+both right 56  A only 9  B only 2  exact McNemar p = 0.065
+DONE

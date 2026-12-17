@@ -1,0 +1,51 @@
+### 7B GSM8K full policy a_h=3.0 protect 0,27 x10
+accuracy : 40.0%
+KV ratio : 34.8% of FP16
+
+### 14B key bias per layer
+median 7.8 layers>30: [(30, 33)]
+
+### 14B baseline ppl
+perplexity     : 3.9946  (mean NLL 1.3849 over 512 tokens)
+peak GPU memory: 27.93 GiB
+
+### 14B full policy a_h=1.0, as published
+perplexity : 4.0704  over 512 tokens
+tiers      : high 51.7%  low 46.9%  pruned 1.4%
+ratio      : 34.3% of FP16  (2.92x compression)
+
+### 14B full policy a_h=3.0, as published
+perplexity : 4.0699  over 512 tokens
+tiers      : high 26.5%  low 72.1%  pruned 1.4%
+ratio      : 30.0% of FP16  (3.34x compression)
+
+### 14B diagnosis
+mlx-community/Qwen2.5-14B-Instruct-bf16
+alpha_h=1.0 alpha_low=0.02, tiers from 512-token prefill, 16 later queries
+
+1. Attention mass on low-tier tokens (and share of queries whose top token is low-tier)
+layer  low %          exact    K4 low keys    K8 low keys
+    0    43%    6.6% (  0%)    7.5% (  3%)    6.6% (  0%)
+    6    70%   74.8% ( 97%)   74.7% ( 97%)   74.8% ( 97%)
+   12    64%   70.5% ( 89%)   70.4% ( 89%)   70.5% ( 89%)
+   18    60%   53.7% ( 81%)   53.9% ( 81%)   53.7% ( 80%)
+   24    60%   46.1% ( 74%)   46.6% ( 74%)   46.1% ( 73%)
+   30    58%   49.2% ( 72%)   49.8% ( 71%)   49.3% ( 72%)
+   36    67%   72.1% ( 89%)   72.0% ( 89%)   72.2% ( 89%)
+   42    70%   73.3% ( 91%)   73.7% ( 92%)   73.3% ( 91%)
+   47    53%   31.1% ( 55%)   31.6% ( 55%)   31.1% ( 55%)
+ mean    62%  55.3% ( 75%)  55.5% ( 75%)  55.3% ( 75%)
+
+2. Key channel outliers
+layer   max/median channel |k|  top-4 channels share  |k_proj bias| max
+    0                     19.5                   53%               21.8
+    6                     12.8                   44%                4.3
+   12                     11.3                   41%                4.6
+   18                     10.5                   42%                5.6
+   24                      6.1                   26%               11.8
+   30                      9.1                   32%               32.8
+   36                      8.6                   31%               18.4
+   42                      6.8                   26%                6.3
+   47                     11.8                   47%               14.9
+median max/median ratio across layers: 9.2
+DONE

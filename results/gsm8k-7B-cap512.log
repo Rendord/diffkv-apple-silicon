@@ -1,0 +1,17 @@
+### determinism check: problem 0 (uncapped), unquantized, 512-token cap
+accuracy : 100.0%
+identical output: True
+
+### re-run capped problems, unquantized, 512
+accuracy : 87.8%
+
+### re-run capped problems, fixed policy, 512
+accuracy : 81.6%
+KV ratio : 34.4% of FP16
+
+### merged, McNemar
+results/per_problem/7B-fp16-100-cap512.jsonl: 100 problems, 93 correct
+results/per_problem/7B-fixed-100-cap512.jsonl: 100 problems, 90 correct
+problems 100  A 93  B 90
+both right 90  A only 3  B only 0  exact McNemar p = 0.250
+DONE

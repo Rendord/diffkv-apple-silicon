@@ -1,0 +1,16 @@
+Fetching 16 files:   0%|          | 0/16 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 16 files:   6%|▋         | 1/16 [00:00<00:07,  1.92it/s]Fetching 16 files:  12%|█▎        | 2/16 [00:00<00:04,  3.46it/s]Fetching 16 files:  19%|█▉        | 3/16 [00:01<00:05,  2.58it/s]Fetching 16 files:  31%|███▏      | 5/16 [00:01<00:02,  4.25it/s]Fetching 16 files:  38%|███▊      | 6/16 [00:01<00:02,  4.08it/s]Fetching 16 files:  44%|████▍     | 7/16 [00:01<00:02,  4.13it/s]Fetching 16 files:  50%|█████     | 8/16 [00:02<00:02,  3.15it/s]Fetching 16 files:  56%|█████▋    | 9/16 [00:02<00:02,  3.01it/s]Fetching 16 files:  62%|██████▎   | 10/16 [00:07<00:09,  1.60s/it]Error while downloading from https://huggingface.co/mlx-community/Qwen2.5-14B-Instruct-bf16/resolve/3b4b6d22265656633ced8bdfa0784ee8c97b3397/model-00003-of-00006.safetensors: peer closed connection without sending complete message body (received 621357504 bytes, expected 5363828106)
+Trying to resume download...
+Error while downloading from https://huggingface.co/mlx-community/Qwen2.5-14B-Instruct-bf16/resolve/3b4b6d22265656633ced8bdfa0784ee8c97b3397/model-00006-of-00006.safetensors: peer closed connection without sending complete message body (received 631560494 bytes, expected 2941359441)
+Trying to resume download...
+Error while downloading from https://huggingface.co/mlx-community/Qwen2.5-14B-Instruct-bf16/resolve/3b4b6d22265656633ced8bdfa0784ee8c97b3397/model-00005-of-00006.safetensors: The read operation timed out
+Trying to resume download...
+Error while downloading from https://huggingface.co/mlx-community/Qwen2.5-14B-Instruct-bf16/resolve/3b4b6d22265656633ced8bdfa0784ee8c97b3397/model-00001-of-00006.safetensors: The read operation timed out
+Trying to resume download...
+Error while downloading from https://huggingface.co/mlx-community/Qwen2.5-14B-Instruct-bf16/resolve/3b4b6d22265656633ced8bdfa0784ee8c97b3397/model-00004-of-00006.safetensors: The read operation timed out
+Trying to resume download...
+Error while downloading from https://huggingface.co/mlx-community/Qwen2.5-14B-Instruct-bf16/resolve/3b4b6d22265656633ced8bdfa0784ee8c97b3397/model-00002-of-00006.safetensors: The read operation timed out
+Trying to resume download...
+Fetching 16 files:  69%|██████▉   | 11/16 [04:00<05:52, 70.58s/it]Fetching 16 files:  75%|███████▌  | 12/16 [07:14<07:09, 107.35s/it]Fetching 16 files:  81%|████████▏ | 13/16 [07:27<03:57, 79.18s/it] Fetching 16 files:  88%|████████▊ | 14/16 [07:30<01:52, 56.48s/it]Fetching 16 files:  94%|█████████▍| 15/16 [07:31<00:39, 39.68s/it]Fetching 16 files: 100%|██████████| 16/16 [07:35<00:00, 29.10s/it]Fetching 16 files: 100%|██████████| 16/16 [07:35<00:00, 28.47s/it]
+PATH /Users/nlengineer/.cache/huggingface/hub/models--mlx-community--Qwen2.5-14B-Instruct-bf16/snapshots/3b4b6d22265656633ced8bdfa0784ee8c97b3397
+SECONDS 456

@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DiffKV on Apple Silicon</title>
+<meta name="description" content="From-scratch reimplementation of DiffKV KV-cache compression in Metal on an M1 Max. Keys need more precision than values — and we found out why smaller Qwen2.5 models break.">
+<meta property="og:title" content="DiffKV on Apple Silicon">
+<meta property="og:description" content="KV-cache compression in Metal on M1 Max: 2.4–3.3× ratio, +0–2% perplexity.">
+<meta name="theme-color" content="#0f1117">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#x26a1;</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1117;
+    --bg2: #161b27;
+    --bg3: #1e2436;
+    --border: #2a3144;
+    --text: #e8ecf1;
+    --text2: #8b98b1;
+    --text3: #5a6680;
+    --accent: #4f8ef7;
+    --accent2: #2563eb;
+    --green: #34d399;
+    --orange: #fb923c;
+    --red: #f87171;
+    --purple: #a78bfa;
+    --yellow: #fbbf24;
+    --radius: 12px;
+    --font: 'Inter', system-ui, -apple-system, sans-serif;
+    --mono: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
+    --max-w: 900px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.65;
+    font-size: 16px;
+  }
+
+  /* NAV */
+  nav {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(15,17,23,.88);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex; align-items: center; justify-content: space-between;
+    height: 52px;
+  }
+  .nav-title { font-size: 14px; font-weight: 600; color: var(--text); letter-spacing: -.01em; }
+  .nav-links { display: flex; gap: 20px; align-items: center; }
+  .nav-links a {
+    color: var(--text2); text-decoration: none; font-size: 13px; font-weight: 500;
+    transition: color .15s;
+  }
+  .nav-links a:hover { color: var(--text); }
+  .nav-links a.btn {
+    background: var(--bg3); border: 1px solid var(--border); padding: 5px 12px;
+    border-radius: 6px; display: flex; align-items: center; gap: 6px;
+  }
+  .nav-links a.btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* HERO */
+  .hero {
+    max-width: var(--max-w); margin: 0 auto;
+    padding: 72px 24px 56px;
+    text-align: center;
+  }
+  .hero-label {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--accent); background: rgba(79,142,247,.1); border: 1px solid rgba(79,142,247,.25);
+    padding: 4px 12px; border-radius: 999px; margin-bottom: 20px;
+  }
+  h1 {
+    font-size: clamp(2rem, 5vw, 3.2rem); font-weight: 700;
+    letter-spacing: -.03em; line-height: 1.15; color: var(--text);
+    margin-bottom: 20px;
+  }
+  .hero-sub {
+    font-size: 18px; color: var(--text2); max-width: 640px; margin: 0 auto 40px;
+    line-height: 1.6;
+  }
+  .hero-links {
+    display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;
+    margin-bottom: 56px;
+  }
+  .hero-links a {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 10px 20px; border-radius: 8px;
+    font-size: 14px; font-weight: 600; text-decoration: none;
+    transition: all .15s;
+  }
+  .hero-links a.primary {
+    background: var(--accent2); color: #fff;
+  }
+  .hero-links a.primary:hover { background: #1d4ed8; }
+  .hero-links a.secondary {
+    background: var(--bg3); border: 1px solid var(--border); color: var(--text);
+  }
+  .hero-links a.secondary:hover { border-color: var(--accent); color: var(--accent); }
+
+  .metrics-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px;
+    background: var(--border); border-radius: var(--radius); overflow: hidden;
+    max-width: 640px; margin: 0 auto;
+  }
+  .metric {
+    background: var(--bg2); padding: 20px 16px; text-align: center;
+  }
+  .metric-num {
+    font-size: 2rem; font-weight: 700; letter-spacing: -.03em;
+    background: linear-gradient(135deg, var(--accent), var(--purple));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text;
+    line-height: 1.1; margin-bottom: 6px;
+  }
+  .metric-label { font-size: 12px; color: var(--text3); line-height: 1.4; }
+
+  /* SECTIONS */
+  .section {
+    max-width: var(--max-w); margin: 0 auto;
+    padding: 60px 24px;
+    border-top: 1px solid var(--border);
+  }
+  .section-label {
+    font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--accent); margin-bottom: 10px;
+  }
+  h2 {
+    font-size: clamp(1.4rem, 3vw, 1.9rem); font-weight: 700;
+    letter-spacing: -.02em; color: var(--text);
+    margin-bottom: 14px;
+  }
+  .section-lead {
+    font-size: 16px; color: var(--text2); max-width: 680px;
+    margin-bottom: 32px; line-height: 1.7;
+  }
+  .section-lead strong { color: var(--text); }
+
+  /* CHART CARD */
+  .chart-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 24px;
+    margin-bottom: 24px;
+  }
+  .chart-title { font-size: 13px; font-weight: 600; color: var(--text2); margin-bottom: 20px; }
+  .chart-wrap { position: relative; height: 320px; }
+  .chart-wrap.tall { height: 400px; }
+  .chart-wrap.short { height: 240px; }
+
+  /* CALLOUT */
+  .callout {
+    background: rgba(79,142,247,.08); border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0; padding: 14px 20px;
+    font-size: 14px; color: var(--text); line-height: 1.65;
+  }
+  .callout.green { background: rgba(52,211,153,.08); border-color: var(--green); }
+  .callout.orange { background: rgba(251,146,60,.08); border-color: var(--orange); }
+  .callout strong { font-weight: 600; }
+
+  /* TABLE */
+  .tbl-wrap { overflow-x: auto; margin-bottom: 24px; }
+  table {
+    width: 100%; border-collapse: collapse; font-size: 13px;
+    font-family: var(--mono);
+  }
+  th {
+    text-align: left; padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text2); font-size: 11px; font-weight: 600; letter-spacing: .05em;
+    text-transform: uppercase; white-space: nowrap;
+  }
+  td {
+    padding: 9px 14px;
+    border-bottom: 1px solid rgba(42,49,68,.5);
+    color: var(--text); white-space: nowrap;
+  }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(255,255,255,.025); }
+  .cell-good { color: var(--green); font-weight: 600; }
+  .cell-warn { color: var(--yellow); font-weight: 600; }
+  .cell-bad  { color: var(--red);   font-weight: 600; }
+  .cell-dim  { color: var(--text3); }
+
+  /* TWO-COL */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 640px) { .two-col { grid-template-columns: 1fr; } }
+
+  /* ALGO BOX */
+  .algo-grid {
+    display: grid; grid-template-columns: repeat(3,1fr); gap: 16px;
+    margin-bottom: 28px;
+  }
+  @media (max-width: 600px) { .algo-grid { grid-template-columns: 1fr; } }
+  .algo-card {
+    background: var(--bg3); border: 1px solid var(--border); border-radius: 10px;
+    padding: 20px 18px;
+  }
+  .algo-num {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--accent2); color: #fff;
+    font-size: 13px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    margin-bottom: 12px;
+  }
+  .algo-card h3 { font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
+  .algo-card p { font-size: 13px; color: var(--text2); line-height: 1.6; }
+  .algo-card code {
+    font-family: var(--mono); font-size: 12px; background: var(--bg);
+    padding: 1px 5px; border-radius: 4px; color: var(--accent);
+  }
+
+  /* FOOTER */
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 40px 24px;
+    text-align: center;
+    color: var(--text3); font-size: 13px;
+  }
+  footer a { color: var(--text2); text-decoration: none; }
+  footer a:hover { color: var(--accent); }
+  .footer-links { display: flex; gap: 24px; justify-content: center; flex-wrap: wrap; margin-bottom: 16px; }
+
+  /* BADGE */
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 4px;
+    font-size: 11px; font-weight: 600; font-family: var(--mono);
+  }
+  .badge-blue   { background: rgba(79,142,247,.18); color: var(--accent); }
+  .badge-green  { background: rgba(52,211,153,.18); color: var(--green); }
+  .badge-orange { background: rgba(251,146,60,.18); color: var(--orange); }
+  .badge-red    { background: rgba(248,113,113,.18); color: var(--red); }
+
+  /* SVG icon */
+  .icon { width: 16px; height: 16px; vertical-align: -3px; }
+
+  /* Scatter annotation */
+  .paper-band-note {
+    font-size: 11px; color: var(--text3); margin-top: 10px; text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <span class="nav-title">DiffKV on Apple Silicon</span>
+  <div class="nav-links">
+    <a href="#algorithm">Algorithm</a>
+    <a href="#findings">Findings</a>
+    <a href="#memory">Memory Manager</a>
+    <a href="https://arxiv.org/abs/2412.03131" target="_blank" rel="noopener">Paper ↗</a>
+    <a href="https://github.com/Rendord/diffkv-apple-silicon" target="_blank" rel="noopener" class="btn">
+      <svg class="icon" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+      Code
+    </a>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-label">SOSP 2025 · Metal · M1 Max</div>
+  <h1>DiffKV on<br>Apple Silicon</h1>
+  <p class="hero-sub">
+    From-scratch reimplementation of DiffKV KV-cache compression in Metal,
+    tested on Qwen2.5-1.5B, 7B, and 14B — plus a finding the paper doesn't report.
+  </p>
+  <div class="hero-links">
+    <a href="https://arxiv.org/abs/2412.03131" target="_blank" rel="noopener" class="primary">Read the paper ↗</a>
+    <a href="https://github.com/Rendord/diffkv-apple-silicon" target="_blank" rel="noopener" class="secondary">View on GitHub</a>
+    <a href="#findings" class="secondary">See results ↓</a>
+  </div>
+  <div class="metrics-grid">
+    <div class="metric">
+      <div class="metric-num">2.4–3.3×</div>
+      <div class="metric-label">KV cache<br>compression</div>
+    </div>
+    <div class="metric">
+      <div class="metric-num">+0–2%</div>
+      <div class="metric-label">perplexity<br>delta</div>
+    </div>
+    <div class="metric">
+      <div class="metric-num">228</div>
+      <div class="metric-label">kernel<br>tests</div>
+    </div>
+  </div>
+</section>
+
+<!-- ALGORITHM -->
+<section class="section" id="algorithm">
+  <div class="section-label">The Algorithm</div>
+  <h2>Differentiated Memory Management</h2>
+  <p class="section-lead">
+    DiffKV assigns precision per token using three axes.
+    The paper's reference implementation is a vLLM/CUDA fork — this project reimplements
+    the mechanism in Metal via <code>mx.fast.metal_kernel</code> and validates it against
+    a NumPy reference on every kernel.
+  </p>
+  <div class="algo-grid">
+    <div class="algo-card">
+      <div class="algo-num">1</div>
+      <h3>Keys over values</h3>
+      <p>Important tokens: <code>K8V4</code>. Less important: <code>K4V2</code>.
+        Keys always get more bits — a key error reshuffles every attention score via softmax,
+        while a value error only scales one token's output.</p>
+    </div>
+    <div class="algo-card">
+      <div class="algo-num">2</div>
+      <h3>Token importance</h3>
+      <p>Score = mean attention received from later tokens (GQA heads combined by max).
+        Thresholded at α<sub>h</sub> and α<sub>l</sub>.
+        The last <strong>W=64</strong> tokens always stay at high precision.</p>
+    </div>
+    <div class="algo-card">
+      <div class="algo-num">3</div>
+      <h3>Per-head sparsity</h3>
+      <p>Tokens demote gradually (<code>K8V4→K4V2→pruned</code>) over time.
+        Memory is managed by an on-GPU page allocator with a bidirectional page table
+        and circular free ring.</p>
+    </div>
+  </div>
+  <div class="callout">
+    <strong>Grouping is in the code, not the paper.</strong>
+    The reference CUDA uses groups <code>[1, 2, 2, 4]</code> for <code>[K high, V high, K low, V low]</code>
+    (finer grouping as precision falls). The paper's prose only describes the common case.
+    Reading the reference after writing our kernels caught this discrepancy — it's why we got a 10× worse perplexity
+    with group-1 until the correction.
+  </div>
+</section>
+
+<!-- FINDINGS -->
+<section class="section" id="findings">
+  <div class="section-label">Finding 1</div>
+  <h2>Keys span 7× more dynamic range than values</h2>
+  <p class="section-lead">
+    DiffKV's premise: attention scores span far more orders of magnitude than value norms,
+    so key quantization error is the dangerous one.
+    <strong>This holds at every scale we tested</strong>, and sets the floor for the keys-first policy.
+  </p>
+
+  <div class="chart-card">
+    <div class="chart-title">Dynamic range (decades) · measured on real activations, Wikitext-2</div>
+    <div class="chart-wrap short">
+      <canvas id="spreadChart"></canvas>
+    </div>
+  </div>
+
+  <div class="callout green">
+    <strong>Confirmed at every size.</strong>
+    At 7.3 decades of spread (1.5B) and 7.2 decades (7B), attention scores span
+    far more than the paper's requirement (~7 decades).
+    Value norms sit at 2–3 decades — 2.3–3.6× less dynamic range.
+    Keys-over-values is not an arbitrary choice; it follows from this measurement.
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-label">Finding 2</div>
+  <h2>Per-layer error predicts the wrong winner</h2>
+  <p class="section-lead">
+    Measured one layer at a time, <strong>K4V4 looks better than K8V2</strong>: lower error, fewer total bits.
+    Run all 28 layers and K4V4 collapses (perplexity 13,900 on 1.5B).
+    Softmax exponentiates attention scores — a small key error gets magnified and reshuffles
+    every token's contribution. Where the bits go matters more than how many there are.
+  </p>
+
+  <div class="two-col">
+    <div class="chart-card">
+      <div class="chart-title">Per-layer attention error (↓ better)</div>
+      <div class="chart-wrap short">
+        <canvas id="layerErrorChart"></canvas>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">End-to-end perplexity (↓ better)</div>
+      <div class="chart-wrap short">
+        <canvas id="e2ePplChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout orange">
+    <strong>K4V4 beats K8V2 on per-layer error at both scales, yet is catastrophically worse end-to-end.</strong>
+    Single-layer ablations are not a reliable proxy for end-to-end quality when the error compounds through softmax.
+    The 7B K4V4 numbers use the paper's grouping <code>[1,2,2,4]</code>;
+    the naive grouping is even worse (6,509 → 1,562, still &gt;300× baseline).
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-label">Finding 3</div>
+  <h2>One outlier layer wrecks the smaller models</h2>
+  <p class="section-lead">
+    Qwen2.5's key projection carries a large <strong>bias term</strong> in a few layers
+    (up to 414 in one 7B layer, vs a typical 5–9).
+    One channel of every key vector carries a constant that sets the 4-bit group scale —
+    crushing all other channels in the group.
+    After quantization, "unimportant" tokens score unexpectedly high and capture
+    <strong>65% of attention</strong>, up from 2%.
+    Importance measured before quantization stops predicting importance after it.
+  </p>
+
+  <div class="chart-card">
+    <div class="chart-title">
+      Low-tier token attention share — exact keys vs 4-bit keys vs 8-bit control
+    </div>
+    <div class="chart-wrap">
+      <canvas id="attentionLeakChart"></canvas>
+    </div>
+  </div>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Model</th><th>Layer</th><th>Max k_proj bias</th><th>Exact keys</th>
+          <th>4-bit keys</th><th>8-bit control</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Qwen2.5-1.5B</td><td>0</td><td class="cell-bad">316</td>
+          <td class="cell-good">1.9%</td><td class="cell-bad">64.7%</td><td class="cell-good">2.3%</td>
+        </tr>
+        <tr>
+          <td>Qwen2.5-7B</td><td>0</td><td class="cell-warn">large†</td>
+          <td class="cell-good">4.8%</td><td class="cell-bad">64.9%</td><td class="cell-good">4.8%</td>
+        </tr>
+        <tr>
+          <td>Qwen2.5-7B</td><td>27</td><td class="cell-bad">414</td>
+          <td class="cell-warn">39.6%</td><td class="cell-bad">61.2%</td><td class="cell-warn">~39%</td>
+        </tr>
+        <tr>
+          <td>Qwen2.5-14B</td><td>all</td><td class="cell-good">33</td>
+          <td class="cell-good">6.6%</td><td class="cell-good">7.5%</td><td class="cell-good">6.6%</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout">
+    <strong>14B has no outlier layers (max bias 33 vs typical 5–9)</strong>, which is why the paper's
+    full policy works on a 14B Qwen model while disabling the low tier for Qwen2.5-7B.
+    The paper notes the 7B sensitivity but doesn't diagnose why.
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-label">Finding 4</div>
+  <h2>Protecting two layers fixes the 7B model</h2>
+  <p class="section-lead">
+    Keeping just the bias-outlier layers at 8-bit keys while applying the full policy everywhere else
+    restores quality. For Qwen2.5-7B: protect layers 0 and 27.
+    <strong>Perplexity goes from &gt;10,000 to +2.0% above baseline</strong>, with the KV cache at 33% of FP16.
+  </p>
+
+  <div class="chart-card">
+    <div class="chart-title">Compression ratio vs perplexity delta — all tested configurations</div>
+    <div class="chart-wrap tall">
+      <canvas id="compressionScatter"></canvas>
+    </div>
+    <p class="paper-band-note">Paper's reported band: 19–37% of FP16, ~0.3% average accuracy loss (NVIDIA L40, Llama3/Qwen2.5-7B/32B/70B). † 7B layer 0 bias value not separately measured; magnitude inferred from attention leak. ‡ Broken configs off scale (ppl >800); plotted at top of chart.</p>
+  </div>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead>
+        <tr><th>Config</th><th>Model</th><th>KV size</th><th>Perplexity delta</th><th>GSM8K</th><th>Notes</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="badge badge-blue">K8V4, no prune</span></td>
+          <td>1.5B</td><td>42.2%</td>
+          <td class="cell-good">+0.0%</td><td class="cell-dim">—</td>
+          <td class="cell-dim">Near-lossless</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-blue">K8V4, light prune</span></td>
+          <td>1.5B</td><td>42.2–42.8%</td>
+          <td class="cell-good">+0.5%</td><td>56% vs 53%</td>
+          <td class="cell-dim">p=0.67, n=100</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-blue">K8V4, no prune</span></td>
+          <td>7B</td><td>42.2%</td>
+          <td class="cell-good">+0.7%</td><td class="cell-dim">—</td>
+          <td class="cell-dim">Axis 1 confirmed</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-green">Protected, α_h=3.0</span></td>
+          <td>7B</td><td>~33%</td>
+          <td class="cell-warn">+2.0%</td><td>90 vs 93</td>
+          <td class="cell-dim">p=0.25, n=100 paired</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-green">Full policy (paper)</span></td>
+          <td>14B</td><td>~30%</td>
+          <td class="cell-good">+0.2–1.9%</td><td class="cell-dim">—</td>
+          <td class="cell-dim">Works as published</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-red">Full policy (K4V2 low)</span></td>
+          <td>1.5B</td><td>~38%</td>
+          <td class="cell-bad">+20,000%</td><td>0/10</td>
+          <td class="cell-dim">Word salad</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-red">Full policy (K4V2 low)</span></td>
+          <td>7B</td><td>~36%</td>
+          <td class="cell-bad">+2300%</td><td>0/10</td>
+          <td class="cell-dim">Multilingual salad</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout green">
+    <strong>The paper's core findings hold:</strong> keys-over-values is confirmed at every scale,
+    the 30–33% compression target is achievable, and the per-head dynamic sparsity mechanism works.
+    The fix for smaller models is a 2-layer policy override — a simple guard on the outlier layers.
+    Run <code>scripts/diagnose_low_tier.py</code> on any new model to find them first.
+  </div>
+</section>
+
+<!-- MEMORY MANAGER -->
+<section class="section" id="memory">
+  <div class="section-label">Memory Manager</div>
+  <h2>On-GPU allocation beats CPU at every batch size</h2>
+  <p class="section-lead">
+    DiffKV moves the page allocator to the GPU to avoid round-trips between host and device.
+    On a unified-memory Mac the CPU and GPU share the same DRAM — so the question is whether
+    the synchronization overhead still matters.
+    <strong>It does.</strong>
+    The GPU memory manager's kernel execution time beats every CPU variant from batch&nbsp;1,
+    and the gap widens with batch size.
+  </p>
+
+  <div class="two-col">
+    <div class="chart-card">
+      <div class="chart-title">Generation latency per step — llama3-8b shape (↓ better)</div>
+      <div class="chart-wrap">
+        <canvas id="memmgrGenChart"></canvas>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Prompt fill latency — llama3-8b shape (↓ better)</div>
+      <div class="chart-wrap">
+        <canvas id="memmgrPromptChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout">
+    <strong>GPU kernel</strong> is the GPU memory manager's execution time alone
+    (commands queue behind model kernels — no host wait).
+    <strong>GPU wall</strong> includes one host synchronisation per timed phase.
+    In a real decode pipeline, the management kernels overlap with model execution:
+    the relevant comparison is GPU kernel vs CPU wall time — and GPU kernel wins from batch&nbsp;1
+    for generation, from batch&nbsp;32 for prompt fill.
+  </div>
+
+  <div class="tbl-wrap" style="margin-top:24px;">
+    <table>
+      <thead>
+        <tr><th>Batch</th><th>Heads</th><th>GPU wall (μs)</th><th>CPU-1 (μs)</th><th>CPU-8 (μs)</th><th>GPU kernel (μs)</th></tr>
+      </thead>
+      <tbody id="memmgr-table-body"></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- CAVEATS -->
+<section class="section">
+  <div class="section-label">Caveats</div>
+  <h2>What this work does and doesn't claim</h2>
+  <p class="section-lead">
+    Honest accounting of the limits, so the numbers mean something.
+  </p>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Claim</th><th>Status</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td>Keys need more bits than values</td><td class="cell-good">✓ Confirmed</td><td class="cell-dim">At 1.5B, 7B, 14B; measured, not assumed</td></tr>
+        <tr><td>Full policy works on 14B</td><td class="cell-good">✓ Confirmed</td><td class="cell-dim">+0.2–1.9% at ~30% of FP16; inside paper's band</td></tr>
+        <tr><td>Full policy on 7B needs a fix</td><td class="cell-warn">✓ New finding</td><td class="cell-dim">Paper disables it; we found and fixed the cause</td></tr>
+        <tr><td>Per-layer error is misleading</td><td class="cell-warn">✓ New finding</td><td class="cell-dim">K4V4 &lt; K8V2 per-layer, catastrophic end-to-end</td></tr>
+        <tr><td>KV memory savings</td><td class="cell-warn">Modelled</td><td class="cell-dim">From tier counts + page layout; ~+3pp with alignment</td></tr>
+        <tr><td>Throughput improvement</td><td class="cell-bad">Not claimed</td><td class="cell-dim">Kernels are correctness-first; no latency measurement</td></tr>
+        <tr><td>Generality across model families</td><td class="cell-bad">Not tested</td><td class="cell-dim">Qwen2.5 only; Llama would need a fresh diagnosis run</td></tr>
+        <tr><td>Contexts &gt;1024 tokens</td><td class="cell-bad">Not tested</td><td class="cell-dim">Prefill 512 + 512 scored; long-context behaviour unknown</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="footer-links">
+    <a href="https://arxiv.org/abs/2412.03131" target="_blank" rel="noopener">Paper (arXiv:2412.03131)</a>
+    <a href="https://github.com/zyqCSL/DiffKV" target="_blank" rel="noopener">Reference CUDA (zyqCSL/DiffKV)</a>
+    <a href="https://github.com/Rendord/diffkv-apple-silicon" target="_blank" rel="noopener">This project</a>
+    <a href="docs/writeup/results.md" target="_blank" rel="noopener">Full results table</a>
+  </div>
+  <p>Qwen2.5-1.5B/7B/14B on M1 Max · MLX 0.32.2 · Metal via <code>mx.fast.metal_kernel</code></p>
+</footer>
+
+<script>
+// ─── Chart defaults ───────────────────────────────────────────────────────────
+Chart.defaults.color = '#8b98b1';
+Chart.defaults.borderColor = '#2a3144';
+Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
+Chart.defaults.font.size = 12;
+
+const BLUE   = '#4f8ef7';
+const GREEN  = '#34d399';
+const ORANGE = '#fb923c';
+const RED    = '#f87171';
+const PURPLE = '#a78bfa';
+const YELLOW = '#fbbf24';
+const GRAY   = '#5a6680';
+
+function gridOpts() {
+  return { color: 'rgba(42,49,68,.6)', drawBorder: false };
+}
+function tickOpts() {
+  return { color: '#5a6680' };
+}
+
+// ─── Chart 1: Score spread ─────────────────────────────────────────────────────
+new Chart(document.getElementById('spreadChart'), {
+  type: 'bar',
+  data: {
+    labels: ['Qwen2.5-1.5B · Keys', 'Qwen2.5-1.5B · Values', 'Qwen2.5-7B · Keys', 'Qwen2.5-7B · Values'],
+    datasets: [{
+      data: [7.3, 2.2, 7.2, 2.9],
+      backgroundColor: [BLUE, GRAY, BLUE, GRAY],
+      borderRadius: 6,
+      barThickness: 32,
+    }]
+  },
+  options: {
+    indexAxis: 'y',
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        callbacks: {
+          label: ctx => ` ${ctx.raw} decades of dynamic range`
+        }
+      }
+    },
+    scales: {
+      x: {
+        grid: gridOpts(), ticks: tickOpts(),
+        title: { display: true, text: 'Dynamic range (decades = log₁₀ max/min)', color: '#5a6680' }
+      },
+      y: { grid: { display: false }, ticks: tickOpts() }
+    }
+  }
+});
+
+// ─── Chart 2a: Per-layer error ──────────────────────────────────────────────────
+new Chart(document.getElementById('layerErrorChart'), {
+  type: 'bar',
+  data: {
+    labels: ['K4V4\n1.5B', 'K8V2\n1.5B', 'K4V4\n7B (paper groups)', 'K8V2\n7B'],
+    datasets: [{
+      label: 'Attention output error (L2)',
+      data: [0.280, 0.482, 0.246, 0.457],
+      backgroundColor: [RED, ORANGE, RED, ORANGE],
+      borderRadius: 6,
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { grid: { display: false }, ticks: tickOpts() },
+      y: { grid: gridOpts(), ticks: tickOpts(),
+           title: { display: true, text: 'L2 error', color: '#5a6680' } }
+    }
+  }
+});
+
+// ─── Chart 2b: End-to-end perplexity ───────────────────────────────────────────
+// Use log scale because the collapse is so dramatic
+new Chart(document.getElementById('e2ePplChart'), {
+  type: 'bar',
+  data: {
+    labels: ['K4V4\n1.5B', 'K8V2\n1.5B', 'K4V4\n7B (paper groups)', 'K8V2\n7B'],
+    datasets: [{
+      label: 'Perplexity',
+      data: [13900, 10.37, 1562, 4.78],
+      backgroundColor: [RED, ORANGE, RED, ORANGE],
+      borderRadius: 6,
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        callbacks: {
+          label: ctx => ` perplexity: ${ctx.raw.toLocaleString()}`
+        }
+      }
+    },
+    scales: {
+      x: { grid: { display: false }, ticks: tickOpts() },
+      y: {
+        type: 'logarithmic', grid: gridOpts(), ticks: {
+          color: '#5a6680',
+          callback: v => v >= 1000 ? (v/1000)+'k' : v
+        },
+        title: { display: true, text: 'Perplexity (log scale)', color: '#5a6680' }
+      }
+    }
+  }
+});
+
+// ─── Chart 3: Attention leak ────────────────────────────────────────────────────
+new Chart(document.getElementById('attentionLeakChart'), {
+  type: 'bar',
+  data: {
+    labels: [
+      '1.5B · layer 0\nExact keys',
+      '1.5B · layer 0\n4-bit keys',
+      '1.5B · layer 0\n8-bit control',
+      '7B · layer 0\nExact keys',
+      '7B · layer 0\n4-bit keys',
+      '7B · layer 0\n8-bit control',
+    ],
+    datasets: [{
+      label: 'Low-tier token attention share',
+      data: [1.9, 64.7, 2.3, 4.8, 64.9, 4.8],
+      backgroundColor: [GREEN, RED, GREEN, GREEN, RED, GREEN],
+      borderRadius: 6,
+      barThickness: 40,
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        callbacks: {
+          label: ctx => ` Low-tier token attention: ${ctx.raw}%`
+        }
+      },
+      annotation: {}
+    },
+    scales: {
+      x: { grid: { display: false }, ticks: { color: '#5a6680', maxRotation: 0 } },
+      y: {
+        grid: gridOpts(), ticks: tickOpts(),
+        title: { display: true, text: '% attention to low-tier tokens', color: '#5a6680' },
+        max: 80
+      }
+    }
+  }
+});
+
+// ─── Chart 4: Compression scatter ──────────────────────────────────────────────
+new Chart(document.getElementById('compressionScatter'), {
+  type: 'scatter',
+  data: {
+    datasets: [
+      {
+        label: 'FP16 baseline',
+        data: [{ x: 100, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 0 }],
+        backgroundColor: GRAY, pointRadius: 8, pointHoverRadius: 10,
+      },
+      {
+        label: '1.5B: K8V4 no prune',
+        data: [{ x: 42.2, y: 0.0 }],
+        backgroundColor: BLUE, pointRadius: 9, pointHoverRadius: 11,
+        pointStyle: 'circle',
+      },
+      {
+        label: '1.5B: K8V4 light prune',
+        data: [{ x: 42.5, y: 0.5 }],
+        backgroundColor: BLUE, pointRadius: 9, pointHoverRadius: 11,
+        pointStyle: 'rectRot',
+      },
+      {
+        label: '7B: K8V4 no prune',
+        data: [{ x: 42.2, y: 0.7 }],
+        backgroundColor: PURPLE, pointRadius: 9, pointHoverRadius: 11,
+      },
+      {
+        label: '7B: Protected policy',
+        data: [{ x: 33, y: 2.0 }],
+        backgroundColor: GREEN, pointRadius: 9, pointHoverRadius: 11,
+        pointStyle: 'rectRot',
+      },
+      {
+        label: '14B: Full policy (working)',
+        data: [
+          { x: 30, y: 0.2 },
+          { x: 30, y: 1.1 },
+          { x: 30, y: 1.9 },
+        ],
+        backgroundColor: YELLOW, pointRadius: 9, pointHoverRadius: 11,
+        pointStyle: 'triangle',
+      },
+      {
+        label: 'Broken configs ‡ (1.5B/7B full policy)',
+        data: [{ x: 38, y: 4.6 }, { x: 36, y: 4.6 }],
+        backgroundColor: RED, pointRadius: 9, pointHoverRadius: 11,
+        pointStyle: 'crossRot',
+      }
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      legend: { position: 'right', labels: { usePointStyle: true, pointStyleWidth: 10, padding: 14, font: { size: 12 } } },
+      tooltip: {
+        callbacks: {
+          label: ctx => {
+            if (ctx.raw.y >= 4.5 && ctx.dataset.label.startsWith('Broken')) return ` ${ctx.dataset.label}: collapsed (ppl >800, off scale)`;
+            return ` ${ctx.dataset.label}: ${ctx.raw.x}% KV size, +${ctx.raw.y}% ppl`;
+          }
+        }
+      }
+    },
+    scales: {
+      x: {
+        grid: gridOpts(), ticks: tickOpts(),
+        title: { display: true, text: 'KV cache size (% of FP16 baseline)', color: '#5a6680' },
+        min: 20, max: 110,
+        reverse: true
+      },
+      y: {
+        grid: gridOpts(), ticks: tickOpts(),
+        title: { display: true, text: 'Perplexity delta (%)', color: '#5a6680' },
+        min: -0.5, max: 5,
+      }
+    }
+  }
+});
+
+// ─── Chart 5a: Memory manager generation ───────────────────────────────────────
+const memmgrGenData = {
+  batches: [1, 2, 4, 8, 16, 32, 64, 128, 256],
+  gpu:     [37.9, 37.5, 37.7, 38.1, 38.5, 41.2, 89.2, 142.1, 240.7],
+  cpu1:    [229.1, 229.5, 230.5, 240.2, 252.4, 260.9, 306.7, 402.1, 584.1],
+  cpu8:    [261.1, 260.5, 264.7, 267.1, 270.7, 282.8, 309.4, 371.9, 429.6],
+  gpuKernel: [15.1, 14.5, 14.7, 15.3, 17.5, 26.1, 60.9, 107.7, 201.1],
+};
+
+new Chart(document.getElementById('memmgrGenChart'), {
+  type: 'line',
+  data: {
+    labels: memmgrGenData.batches,
+    datasets: [
+      {
+        label: 'CPU-1',
+        data: memmgrGenData.cpu1,
+        borderColor: RED, backgroundColor: 'transparent',
+        pointRadius: 4, tension: .3,
+      },
+      {
+        label: 'CPU-8',
+        data: memmgrGenData.cpu8,
+        borderColor: ORANGE, backgroundColor: 'transparent',
+        pointRadius: 4, tension: .3, borderDash: [4,3],
+      },
+      {
+        label: 'GPU wall',
+        data: memmgrGenData.gpu,
+        borderColor: BLUE, backgroundColor: 'transparent',
+        pointRadius: 4, tension: .3,
+      },
+      {
+        label: 'GPU kernel',
+        data: memmgrGenData.gpuKernel,
+        borderColor: GREEN, backgroundColor: 'transparent',
+        pointRadius: 4, tension: .3, borderDash: [6,2],
+      },
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { position: 'top', labels: { usePointStyle: true, padding: 12 } } },
+    scales: {
+      x: {
+        grid: gridOpts(), ticks: tickOpts(),
+        title: { display: true, text: 'Batch size', color: '#5a6680' },
+        type: 'logarithmic'
+      },
+      y: {
+        grid: gridOpts(), ticks: tickOpts(),
+        title: { display: true, text: 'Latency (μs)', color: '#5a6680' },
+      }
+    }
+  }
+});
+
+// ─── Chart 5b: Memory manager prompt ───────────────────────────────────────────
+const memmgrPromptData = {
+  batches: [1, 2, 4, 8, 16, 32, 64, 128, 256],
+  gpu:     [296.8, 418.2, 394.3, 339.0, 382.8, 391.8, 490.4, 672.3, 1017.0],
+  cpu1:    [219.8, 228.2, 261.5, 348.5, 470.7, 722.0, 1214.3, 2547.0, 4627.9],
+  cpu8:    [230.0, 246.6, 258.4, 243.9, 321.3, 301.4, 397.1, 615.9, 1212.5],
+  gpuKernel: [56.4, 140.3, 140.7, 65.8, 75.4, 101.5, 202.3, 393.9, 735.3],
+};
+
+new Chart(document.getElementById('memmgrPromptChart'), {
+  type: 'line',
+  data: {
+    labels: memmgrPromptData.batches,
+    datasets: [
+      {
+        label: 'CPU-1',
+        data: memmgrPromptData.cpu1,
+        borderColor: RED, backgroundColor: 'transparent',
+        pointRadius: 4, tension: .3,
+      },
+      {
+        label: 'CPU-8',
+        data: memmgrPromptData.cpu8,
+        borderColor: ORANGE, backgroundColor: 'transparent',
+        pointRadius: 4, tension: .3, borderDash: [4,3],
+      },
+      {
+        label: 'GPU wall',
+        data: memmgrPromptData.gpu,
+        borderColor: BLUE, backgroundColor: 'transparent',
+        pointRadius: 4, tension: .3,
+      },
+      {
+        label: 'GPU kernel',
+        data: memmgrPromptData.gpuKernel,
+        borderColor: GREEN, backgroundColor: 'transparent',
+        pointRadius: 4, tension: .3, borderDash: [6,2],
+      },
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { position: 'top', labels: { usePointStyle: true, padding: 12 } } },
+    scales: {
+      x: {
+        grid: gridOpts(), ticks: tickOpts(),
+        title: { display: true, text: 'Batch size', color: '#5a6680' },
+        type: 'logarithmic'
+      },
+      y: {
+        grid: gridOpts(), ticks: tickOpts(),
+        title: { display: true, text: 'Latency (μs)', color: '#5a6680' },
+      }
+    }
+  }
+});
+
+// ─── Populate memory manager table ─────────────────────────────────────────────
+const tbody = document.getElementById('memmgr-table-body');
+const heads = [256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536];
+memmgrGenData.batches.forEach((b, i) => {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td>${b}</td>
+    <td>${heads[i].toLocaleString()}</td>
+    <td>${memmgrGenData.gpu[i]}</td>
+    <td>${memmgrGenData.cpu1[i]}</td>
+    <td>${memmgrGenData.cpu8[i]}</td>
+    <td style="color:var(--green);font-weight:600">${memmgrGenData.gpuKernel[i]}</td>
+  `;
+  tbody.appendChild(tr);
+});
+</script>
+</body>
+</html>

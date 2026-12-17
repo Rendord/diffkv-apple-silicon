@@ -1,0 +1,26 @@
+mlx-community/Qwen2.5-1.5B-Instruct-bf16
+alpha_h=1.0 alpha_low=0.02, tiers from 512-token prefill, 32 later queries
+
+1. Attention mass on low-tier tokens (and share of queries whose top token is low-tier)
+layer  low %          exact    K4 low keys    K8 low keys
+    0    38%    1.9% (  1%)   64.7% ( 66%)    2.3% (  1%)
+    4    58%   59.8% ( 88%)   60.1% ( 88%)   59.8% ( 88%)
+    8    54%   46.4% ( 68%)   46.3% ( 69%)   46.5% ( 69%)
+   12    53%   36.8% ( 63%)   37.1% ( 64%)   36.8% ( 63%)
+   16    52%   35.4% ( 55%)   36.0% ( 54%)   35.3% ( 55%)
+   20    54%   48.6% ( 70%)   48.4% ( 69%)   48.6% ( 70%)
+   24    63%   55.2% ( 82%)   52.6% ( 77%)   55.5% ( 82%)
+   27    52%   24.8% ( 19%)   25.2% ( 21%)   24.8% ( 19%)
+ mean    53%  38.8% ( 62%)  41.8% ( 65%)  38.9% ( 62%)
+
+2. Key channel outliers
+layer   max/median channel |k|  top-4 channels share  |k_proj bias| max
+    0                    215.8                   48%              316.0
+    4                     10.2                   40%                4.8
+    8                      5.9                   25%                4.0
+   12                      6.8                   29%                4.2
+   16                      7.0                   32%                3.7
+   20                      9.6                   35%                5.2
+   24                      8.8                   34%                7.6
+   27                     10.5                   36%                6.6
+median max/median ratio across layers: 9.9

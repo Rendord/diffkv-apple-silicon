@@ -1,0 +1,7 @@
+{
+  "model": "mlx-community/Qwen2.5-1.5B-Instruct-bf16",
+  "prompt": 1024,
+  "steps": 64,
+  "median_ms": 16.95972950255964,
+  "p90_ms": 18.633999992744066
+}

@@ -1,0 +1,4 @@
+{"config": "FP16 baseline", "accuracy": 53.0, "kv_ratio": 100.0, "minutes": 6.1}
+{"config": "K8V4 only (a_l=0.02)", "accuracy": 56.0, "kv_ratio": 42.8, "minutes": 39.9}
+{"config": "K8V4/K8V2 a_h=0.2", "accuracy": 59.0, "kv_ratio": 43.8, "minutes": 36.6}
+{"config": "K8V4/K4V2 a_h=1.0 (paper)", "accuracy": 0.0, "kv_ratio": 38.6, "minutes": 39.2}

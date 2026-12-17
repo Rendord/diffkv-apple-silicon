@@ -1,0 +1,8 @@
+== 1.5B full policy a_h=1.0, layer 0 protected
+perplexity : 5.6185  over 512 tokens
+tiers      : high 63.4%  low 35.9%  pruned 0.7%
+ratio      : 36.4% of FP16  (2.75x compression)
+== 1.5B full policy a_h=3.0, layer 0 protected
+perplexity : 5.6629  over 512 tokens
+tiers      : high 39.5%  low 59.8%  pruned 0.7%
+ratio      : 32.3% of FP16  (3.09x compression)
